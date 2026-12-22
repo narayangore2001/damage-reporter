@@ -1,0 +1,1610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#C8102E" />
+  <title>WM113 ZPSR – Weekly Damage Reporter</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- SheetJS (xlsx) for reading Cost Sheet & exporting formatted Excel -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- PptxGenJS for generating formatted PowerPoint -->
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            diy: {
+              red: '#C8102E',
+              dark: '#9B0D24',
+              yellow: '#FFD100',
+              gold: '#E5BC00',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #f4f5f7;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f1f1; }
+    ::-webkit-scrollbar-thumb { background: #c5c8d0; border-radius: 999px; }
+    .safe-bottom { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+    .sticky-bar { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); }
+  </style>
+</head>
+<body class="text-slate-800 antialiased safe-bottom">
+
+  <!-- Toast Notification Container (No alert() used anywhere) -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-full bg-red-100 text-diy-red flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+          </svg>
+        </div>
+        <div>
+          <h3 id="confirm-title" class="font-bold text-slate-900 text-base">Confirm Action</h3>
+          <p id="confirm-message" class="text-sm text-slate-600 mt-1">Are you sure?</p>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="confirm-cancel" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Cancel</button>
+        <button id="confirm-ok" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-diy-red hover:bg-diy-dark transition">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Preview Modal -->
+  <div id="image-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4" onclick="closeImageModal()">
+    <div class="relative max-w-2xl w-full" onclick="event.stopPropagation()">
+      <button onclick="closeImageModal()" class="absolute -top-10 right-0 text-white/90 hover:text-white text-sm font-semibold flex items-center gap-1">
+        Close ✕
+      </button>
+      <img id="image-modal-src" src="" alt="Damage Photo" class="w-full h-auto max-h-[82vh] object-contain rounded-2xl shadow-2xl bg-black" />
+    </div>
+  </div>
+
+  <!-- Top Brand Header -->
+  <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-md border-b-4 border-diy-yellow">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="bg-diy-red text-diy-yellow font-extrabold px-2.5 py-1.5 rounded-xl text-xs sm:text-sm tracking-tight shadow-sm border border-diy-yellow/40 shrink-0">
+          MR.DIY
+        </div>
+        <div class="min-w-0">
+          <h1 class="font-bold text-sm sm:text-base leading-tight truncate">WM113 ZPSR Damage Reporter</h1>
+          <p class="text-[11px] sm:text-xs text-slate-300 truncate">Weekly DMO / DDR Excel & PPT Generator</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="header-date-badge" class="hidden sm:inline-block bg-slate-800 border border-slate-700 text-diy-yellow text-xs font-semibold px-2.5 py-1 rounded-lg">
+          --
+        </span>
+        <button onclick="confirmClearAllDraft()" title="Clear Week Draft" class="p-2 rounded-xl bg-slate-800 hover:bg-red-900/60 text-slate-300 hover:text-white transition text-xs font-medium">
+          Reset
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+
+    <!-- 1. Weekly Setup & Live KPI Card -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-diy-red"></span>
+          Weekly Setup & Live Summary
+        </h2>
+        <span class="text-[11px] font-medium text-slate-500">Thu → Wed Cycle</span>
+      </div>
+
+      <div class="p-4 space-y-4">
+        <!-- Store & Date Inputs -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Store Code</label>
+            <input id="store-code" type="text" value="WM113" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-diy-red" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Store Name</label>
+            <input id="store-name" type="text" value="ZPSR" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-diy-red" />
+          </div>
+          <div class="col-span-2 sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Store Location (Watermark Fallback)</label>
+            <input id="store-location" type="text" value="Pimple Saudagar, Pimpri-Chinchwad, Maharashtra 411027, India" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-diy-red" />
+          </div>
+          <div class="col-span-1 sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Report Date</label>
+            <input id="report-date" type="date" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-diy-red" />
+          </div>
+          <div class="col-span-1 sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Last Week Sale (₹)</label>
+            <input id="last-week-sale" type="number" step="0.01" min="0" placeholder="e.g. 889158" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-diy-red" />
+          </div>
+        </div>
+
+        <!-- Output Filename Preview -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[11px] sm:text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="truncate"><span class="font-semibold text-slate-700">Excel:</span> <span id="preview-xlsx-name" class="font-mono text-diy-red">WM113 ZPSR DM File YYYY.MM.DD.xlsx</span></div>
+          <div class="truncate"><span class="font-semibold text-slate-700">PPT:</span> <span id="preview-pptx-name" class="font-mono text-slate-900">WM113 ZPSR DM PPT YYYY.MM.DD.pptx</span></div>
+        </div>
+
+        <!-- Live KPI Tiles -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="rounded-2xl p-3 bg-amber-50 border border-amber-200">
+            <div class="text-[11px] font-semibold text-amber-800 uppercase">DDR Total</div>
+            <div id="kpi-ddr-val" class="text-lg sm:text-xl font-extrabold text-amber-900 mt-0.5">₹0.00</div>
+            <div class="text-xs font-semibold text-amber-700 mt-0.5"><span id="kpi-ddr-pct">0.00%</span> of sale</div>
+          </div>
+          <div class="rounded-2xl p-3 bg-red-50 border border-red-200">
+            <div class="text-[11px] font-semibold text-red-800 uppercase">DMO Total</div>
+            <div id="kpi-dmo-val" class="text-lg sm:text-xl font-extrabold text-red-900 mt-0.5">₹0.00</div>
+            <div class="text-xs font-semibold text-red-700 mt-0.5"><span id="kpi-dmo-pct">0.00%</span> of sale</div>
+          </div>
+          <div class="rounded-2xl p-3 bg-slate-900 text-white">
+            <div class="text-[11px] font-semibold text-diy-yellow uppercase">Total Damage</div>
+            <div id="kpi-total-val" class="text-lg sm:text-xl font-extrabold mt-0.5">₹0.00</div>
+            <div class="text-xs font-semibold text-slate-300 mt-0.5"><span id="kpi-total-pct">0.00%</span> overall</div>
+          </div>
+          <div class="rounded-2xl p-3 bg-blue-50 border border-blue-200">
+            <div class="text-[11px] font-semibold text-blue-800 uppercase">Counts</div>
+            <div class="text-lg sm:text-xl font-extrabold text-blue-900 mt-0.5"><span id="kpi-total-qty">0</span> <span class="text-xs font-semibold">pcs</span></div>
+            <div class="text-xs font-semibold text-blue-700 mt-0.5"><span id="kpi-total-items">0</span> line items</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Updated Cost Sheet Manager -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+        <h2 class="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-diy-yellow"></span>
+          Updated Cost Sheet Catalog
+        </h2>
+        <span id="catalog-badge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700">No Sheet Loaded</span>
+      </div>
+      <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="text-sm text-slate-600 min-w-0">
+          <p id="catalog-status-text" class="font-medium text-slate-800">Upload your weekly cost sheet (.xlsx, .xls, or .csv) to auto-fill Cost, Description & Department by SKU.</p>
+          <p id="catalog-meta-text" class="text-xs text-slate-500 mt-0.5">Saved locally in your browser (IndexedDB) for offline use.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <label class="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
+            <svg class="w-4 h-4 text-diy-yellow" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 12V4m0 0l-3 3m3-3l3 3"/>
+            </svg>
+            <span id="upload-btn-label">Attach Cost Sheet</span>
+            <input id="cost-sheet-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+          </label>
+          <button onclick="downloadSampleCostSheet()" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold transition">
+            Template
+          </button>
+          <button id="delete-cost-sheet-btn" onclick="confirmDeleteCostSheet()" class="hidden px-3 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-diy-red text-xs sm:text-sm font-semibold transition">
+            Delete Sheet
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Add / Edit Damage Item Form -->
+    <section id="entry-form-section" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <h2 id="form-title" class="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+          Add Damage Item
+        </h2>
+        <button id="cancel-edit-btn" onclick="resetEntryForm()" class="hidden text-xs font-semibold text-diy-red hover:underline">Cancel Edit</button>
+      </div>
+
+      <div class="p-4 grid grid-cols-1 md:grid-cols-12 gap-4">
+        <!-- Left: Camera & GPS Geo-Tag Photo Box -->
+        <div class="md:col-span-5 flex flex-col gap-3">
+          <div class="relative w-full aspect-[4/3] bg-slate-100 border-2 border-dashed border-slate-300 rounded-2xl overflow-hidden flex items-center justify-center">
+            <img id="photo-preview" src="" alt="Preview" class="hidden w-full h-full object-cover cursor-pointer" onclick="openImageModal(this.src)" />
+            <div id="photo-placeholder" class="text-center p-4 text-slate-400">
+              <svg class="w-10 h-10 mx-auto mb-2 opacity-70" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+              </svg>
+              <p class="text-xs font-semibold">No Photo Captured</p>
+              <p class="text-[11px] mt-0.5">GPS & timestamp stamp auto-applied</p>
+            </div>
+            <div id="photo-processing" class="hidden absolute inset-0 bg-slate-900/70 text-white flex flex-col items-center justify-center gap-2">
+              <svg class="w-7 h-7 animate-spin text-diy-yellow" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+              </svg>
+              <span class="text-xs font-semibold">Stamping GPS Location...</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <label class="cursor-pointer flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-diy-red hover:bg-diy-dark text-white text-xs sm:text-sm font-bold shadow-sm transition active:scale-[0.98]">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                <circle cx="12" cy="13" r="3"/>
+              </svg>
+              Take Photo
+              <input id="camera-input" type="file" accept="image/*" capture="environment" class="hidden" />
+            </label>
+            <label class="cursor-pointer flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold transition active:scale-[0.98]">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+              </svg>
+              Gallery
+              <input id="gallery-input" type="file" accept="image/*" class="hidden" />
+            </label>
+          </div>
+          <button id="download-stamped-btn" type="button" onclick="downloadCurrentStampedPhoto()" class="hidden w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-diy-yellow text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"/>
+            </svg>
+            Download Stamped Photo
+          </button>
+          <div id="geo-status-line" class="text-[11px] text-slate-500 text-center">GPS Map Camera overlay will be stamped automatically when you add a photo.</div>
+        </div>
+
+        <!-- Right: Product Details Form -->
+        <div class="md:col-span-7 space-y-3">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-[11px] font-semibold text-slate-500 uppercase">SKU / Barcode</label>
+              <span id="sku-match-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-full"></span>
+            </div>
+            <input id="item-sku" type="text" inputmode="numeric" placeholder="Scan barcode or type SKU (e.g. 8802944)" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-diy-red" />
+            <p id="item-desc-preview" class="text-xs text-slate-500 mt-1 min-h-[1rem] truncate"></p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Damage Category</label>
+              <select id="item-category" class="w-full px-3 py-3 rounded-xl border border-slate-300 text-sm font-bold bg-white focus:outline-none focus:ring-2 focus:ring-diy-red">
+                <option value="DMO">DMO (Display/Store)</option>
+                <option value="DDR">DDR (Delivery/Receipt)</option>
+                <option value="DMC">DMC</option>
+                <option value="DMP">DMP</option>
+                <option value="DPI">DPI</option>
+                <option value="DMN">DMN</option>
+                <option value="DMW">DMW</option>
+                <option value="DMQ">DMQ</option>
+                <option value="DME">DME</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Reason</label>
+              <input id="item-reason" type="text" value="DAMAGE" class="w-full px-3 py-3 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-diy-red" />
+            </div>
+          </div>
+
+          <!-- Optional DDR Invoice Ref -->
+          <div id="ddr-ref-wrapper" class="hidden">
+            <label class="block text-[11px] font-semibold text-amber-700 uppercase mb-1">DDR Reference / Invoice No (Optional)</label>
+            <input id="item-reference" type="text" placeholder="e.g. DDR=INV12345" class="w-full px-3 py-2.5 rounded-xl border border-amber-300 bg-amber-50/50 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-400" />
+          </div>
+
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Qty</label>
+              <div class="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-white">
+                <button type="button" onclick="stepQty(-1)" class="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 select-none">−</button>
+                <input id="item-qty" type="number" min="1" value="1" class="w-full text-center py-2.5 text-sm font-bold focus:outline-none" />
+                <button type="button" onclick="stepQty(1)" class="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 select-none">+</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Unit Cost (₹)</label>
+              <input id="item-cost" type="number" step="0.01" min="0" placeholder="0.00" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-diy-red" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Total Value</label>
+              <div id="item-total-preview" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-sm font-extrabold text-slate-900 text-right">
+                ₹0.00
+              </div>
+            </div>
+          </div>
+
+          <button id="add-item-btn" type="button" onclick="saveDamageItem()" class="w-full py-3.5 rounded-xl bg-diy-yellow hover:bg-diy-gold text-slate-950 font-extrabold text-sm shadow-sm transition active:scale-[0.99] flex items-center justify-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+            </svg>
+            <span id="add-item-btn-text">Add Item to Weekly Report</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Current Week's Damage List -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <h2 class="font-bold text-slate-900 text-sm sm:text-base">
+          Current Week Damage List (<span id="list-count">0</span>)
+        </h2>
+        <div class="flex items-center gap-2">
+          <input id="search-input" type="text" placeholder="Search SKU / desc..." class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-diy-red w-40 sm:w-48" />
+          <select id="filter-category" class="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-diy-red">
+            <option value="ALL">All</option>
+            <option value="DMO">DMO</option>
+            <option value="DDR">DDR</option>
+            <option value="DMC">DMC</option>
+            <option value="DMP">DMP</option>
+            <option value="DPI">DPI</option>
+            <option value="DMN">DMN</option>
+            <option value="DMW">DMW</option>
+            <option value="DMQ">DMQ</option>
+            <option value="DME">DME</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="items-list-container" class="divide-y divide-slate-100">
+        <!-- Populated dynamically -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Sticky Bottom Action Bar for One-Click Downloads -->
+  <div class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg sticky-bar pt-3 px-3 sm:px-4">
+    <div class="max-w-5xl mx-auto grid grid-cols-2 gap-3">
+      <button onclick="exportExcel()" class="flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-sm transition active:scale-[0.98]">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+        <span>Download Excel</span>
+      </button>
+      <button onclick="exportPPT()" class="flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-diy-red hover:bg-diy-dark text-white font-bold text-xs sm:text-sm shadow-sm transition active:scale-[0.98]">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+        </svg>
+        <span>Download PPT</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. INDEXEDDB WRAPPER (Stores Cost Sheet Catalog & Weekly Draft Items)
+     *************************************************************************/
+    const DB_NAME = 'wm113_damage_reporter_db';
+    const DB_VERSION = 1;
+    let db = null;
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains('meta')) {
+            database.createObjectStore('meta', { keyPath: 'key' });
+          }
+          if (!database.objectStoreNames.contains('items')) {
+            database.createObjectStore('items', { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          resolve(db);
+        };
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function dbPut(storeName, value) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).put(value);
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function dbGet(storeName, key) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function dbGetAll(storeName) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function dbDelete(storeName, key) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function dbClear(storeName) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    /*************************************************************************
+     * 2. APP STATE & HELPERS
+     *************************************************************************/
+    let catalogMap = {};          // { "8802944": { sku, desc, dept, cost } }
+    let catalogMeta = null;       // { filename, uploadedAt, count }
+    let damageItems = [];         // Array of damage item objects
+    let currentPhotoDataUrl = ''; // Stamped JPEG dataURL for current form
+    let editingId = null;         // Currently editing item id (if any)
+
+    const $ = (id) => document.getElementById(id);
+
+    function formatINR(num) {
+      const val = Number(num) || 0;
+      return '₹' + val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function getFormattedDateForFilename() {
+      const raw = $('report-date').value || getTodayISO();
+      return raw.replace(/-/g, '.'); // YYYY.MM.DD
+    }
+
+    function getTodayISO() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function showToast(message, type = 'info') {
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-diy-red text-white',
+        warn: 'bg-amber-500 text-slate-950',
+        info: 'bg-slate-900 text-white',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = message;
+      $('toast-container').appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateX(20px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3000);
+    }
+
+    function showConfirm(title, message, onConfirm) {
+      $('confirm-title').textContent = title;
+      $('confirm-message').textContent = message;
+      const modal = $('confirm-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const cleanup = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        $('confirm-ok').onclick = null;
+        $('confirm-cancel').onclick = null;
+      };
+      $('confirm-cancel').onclick = cleanup;
+      $('confirm-ok').onclick = () => {
+        cleanup();
+        onConfirm();
+      };
+    }
+
+    function openImageModal(src) {
+      if (!src) return;
+      $('image-modal-src').src = src;
+      $('image-modal').classList.remove('hidden');
+      $('image-modal').classList.add('flex');
+    }
+
+    function closeImageModal() {
+      $('image-modal').classList.add('hidden');
+      $('image-modal').classList.remove('flex');
+    }
+
+    /*************************************************************************
+     * 3. INITIALIZATION & PERSISTENCE
+     *************************************************************************/
+    async function initApp() {
+      try {
+        await openDB();
+      } catch (err) {
+        showToast('IndexedDB unavailable; data will not persist.', 'warn');
+      }
+
+      // Restore settings
+      $('report-date').value = getTodayISO();
+      const savedSettings = await dbGet('meta', 'settings').catch(() => null);
+      if (savedSettings && savedSettings.data) {
+        const s = savedSettings.data;
+        if (s.storeCode) $('store-code').value = s.storeCode;
+        if (s.storeName) $('store-name').value = s.storeName;
+        if (s.storeLocation) $('store-location').value = s.storeLocation;
+        if (s.reportDate) $('report-date').value = s.reportDate;
+        if (s.lastWeekSale !== undefined) $('last-week-sale').value = s.lastWeekSale;
+      }
+
+      // Restore Cost Sheet catalog
+      const savedCatalog = await dbGet('meta', 'catalog').catch(() => null);
+      if (savedCatalog && savedCatalog.map) {
+        catalogMap = savedCatalog.map;
+        catalogMeta = savedCatalog.meta;
+      }
+
+      // Restore draft items
+      damageItems = await dbGetAll('items').catch(() => []);
+      damageItems.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+      bindEvents();
+      updateFilenamePreviews();
+      renderCatalogUI();
+      renderItemsList();
+      updateKPIs();
+    }
+
+    function saveSettings() {
+      if (!db) return;
+      dbPut('meta', {
+        key: 'settings',
+        data: {
+          storeCode: $('store-code').value.trim(),
+          storeName: $('store-name').value.trim(),
+          storeLocation: $('store-location').value.trim(),
+          reportDate: $('report-date').value,
+          lastWeekSale: $('last-week-sale').value,
+        }
+      }).catch(() => {});
+    }
+
+    function bindEvents() {
+      ['store-code', 'store-name', 'store-location', 'report-date', 'last-week-sale'].forEach(id => {
+        $(id).addEventListener('input', () => {
+          updateFilenamePreviews();
+          updateKPIs();
+          saveSettings();
+        });
+      });
+
+      $('cost-sheet-input').addEventListener('change', handleCostSheetUpload);
+      $('camera-input').addEventListener('change', handlePhotoSelected);
+      $('gallery-input').addEventListener('change', handlePhotoSelected);
+
+      $('item-sku').addEventListener('input', handleSkuLookup);
+      $('item-sku').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleSkuLookup();
+          $('item-cost').focus();
+        }
+      });
+
+      $('item-category').addEventListener('change', () => {
+        const isDDR = $('item-category').value === 'DDR';
+        $('ddr-ref-wrapper').classList.toggle('hidden', !isDDR);
+      });
+
+      $('item-qty').addEventListener('input', updateEntryTotalPreview);
+      $('item-cost').addEventListener('input', updateEntryTotalPreview);
+
+      $('search-input').addEventListener('input', renderItemsList);
+      $('filter-category').addEventListener('change', renderItemsList);
+    }
+
+    function updateFilenamePreviews() {
+      const code = ($('store-code').value.trim() || 'WM113').toUpperCase();
+      const name = ($('store-name').value.trim() || 'ZPSR').toUpperCase();
+      const dt = getFormattedDateForFilename();
+      $('header-date-badge').textContent = dt;
+      $('preview-xlsx-name').textContent = `${code} ${name} DM File ${dt}.xlsx`;
+      $('preview-pptx-name').textContent = `${code} ${name} DM PPT ${dt}.pptx`;
+    }
+
+    /*************************************************************************
+     * 4. COST SHEET MANAGER (Upload / Auto-detect Headers / Delete)
+     *************************************************************************/
+    function normalizeHeader(h) {
+      return String(h || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    async function handleCostSheetUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = '';
+
+      try {
+        showToast('Reading cost sheet...', 'info');
+        const buffer = await file.arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: 'array' });
+
+        // Prefer Sheet2 if present, otherwise first sheet
+        const targetSheetName = workbook.SheetNames.find(n => n.toLowerCase().includes('sheet2') || n.toLowerCase().includes('cost')) || workbook.SheetNames[0];
+        const sheet = workbook.Sheets[targetSheetName];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+        if (!rows || rows.length < 2) {
+          showToast('Sheet appears empty.', 'error');
+          return;
+        }
+
+        // Find header row within first 10 rows
+        let headerIdx = 0;
+        let skuCol = -1, descCol = -1, deptCol = -1, costCol = -1;
+
+        for (let r = 0; r < Math.min(10, rows.length); r++) {
+          const norm = rows[r].map(normalizeHeader);
+          const s = norm.findIndex(h => h === 'sku' || h === 'barcode' || h === 'itemcode' || h.includes('sku') || h.includes('barcode'));
+          if (s !== -1) {
+            headerIdx = r;
+            skuCol = s;
+            descCol = norm.findIndex(h => h.includes('desc') || h.includes('name') || h.includes('product') || h.includes('title'));
+            deptCol = norm.findIndex(h => h.includes('cat') || h.includes('dept') || h.includes('department'));
+            costCol = norm.findIndex(h => h.includes('cost') || h.includes('price') || h.includes('rate') || h.includes('mrp'));
+            break;
+          }
+        }
+
+        if (skuCol === -1) {
+          showToast('Could not detect SKU/Barcode column.', 'error');
+          return;
+        }
+
+        const newMap = {};
+        let count = 0;
+        for (let r = headerIdx + 1; r < rows.length; r++) {
+          const row = rows[r];
+          const sku = String(row[skuCol] || '').trim();
+          if (!sku) continue;
+          const costVal = costCol !== -1 ? parseFloat(String(row[costCol]).replace(/[^0-9.-]/g, '')) : 0;
+          newMap[sku] = {
+            sku,
+            desc: descCol !== -1 ? String(row[descCol] || '').trim() : '',
+            dept: deptCol !== -1 ? String(row[deptCol] || '').trim() : '',
+            cost: isNaN(costVal) ? 0 : costVal,
+          };
+          count++;
+        }
+
+        catalogMap = newMap;
+        catalogMeta = {
+          filename: file.name,
+          uploadedAt: new Date().toLocaleString('en-IN'),
+          count,
+          sheetName: targetSheetName
+        };
+
+        await dbPut('meta', { key: 'catalog', map: catalogMap, meta: catalogMeta });
+        renderCatalogUI();
+        handleSkuLookup();
+        showToast(`Loaded ${count.toLocaleString('en-IN')} SKUs from ${file.name}`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to parse cost sheet file.', 'error');
+      }
+    }
+
+    function renderCatalogUI() {
+      const badge = $('catalog-badge');
+      const status = $('catalog-status-text');
+      const meta = $('catalog-meta-text');
+      const delBtn = $('delete-cost-sheet-btn');
+      const uploadLabel = $('upload-btn-label');
+
+      if (catalogMeta && catalogMeta.count > 0) {
+        badge.textContent = `${catalogMeta.count.toLocaleString('en-IN')} SKUs`;
+        badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+        status.textContent = `Active: ${catalogMeta.filename}`;
+        meta.textContent = `Uploaded ${catalogMeta.uploadedAt} • Sheet: ${catalogMeta.sheetName}`;
+        delBtn.classList.remove('hidden');
+        uploadLabel.textContent = 'Replace Sheet';
+      } else {
+        badge.textContent = 'No Sheet Loaded';
+        badge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700';
+        status.textContent = 'Upload your weekly cost sheet (.xlsx, .xls, or .csv) to auto-fill Cost, Description & Department by SKU.';
+        meta.textContent = 'Saved locally in your browser (IndexedDB) for offline use.';
+        delBtn.classList.add('hidden');
+        uploadLabel.textContent = 'Attach Cost Sheet';
+      }
+    }
+
+    function confirmDeleteCostSheet() {
+      showConfirm(
+        'Delete Cost Sheet?',
+        'This will remove the saved SKU catalog from this device. Your current week damage items will remain safe.',
+        async () => {
+          catalogMap = {};
+          catalogMeta = null;
+          await dbDelete('meta', 'catalog').catch(() => {});
+          renderCatalogUI();
+          handleSkuLookup();
+          showToast('Cost sheet deleted.', 'info');
+        }
+      );
+    }
+
+    function downloadSampleCostSheet() {
+      const wb = XLSX.utils.book_new();
+      const data = [
+        ['SKU', 'DESCRIPTION', 'Category', 'COST'],
+        ['8802944', 'PLATE 28CM # NFTC012A', 'Household', 126.00],
+        ['3607274', 'MEL CHIP DIP PLATTER', 'Household', 23.00],
+        ['3608035', 'COMPACT WATER BOTTLE 350ML', 'Household', 217.43],
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      XLSX.utils.book_append_sheet(wb, ws, 'Sheet2');
+      XLSX.writeFile(wb, 'Cost_Sheet_Template.xlsx');
+    }
+
+    /*************************************************************************
+     * 5. PHOTO CAPTURE & EXACT "GPS MAP CAMERA" WATERMARK (HTML5 Canvas)
+     *************************************************************************/
+    function getGPSPosition() {
+      return new Promise((resolve) => {
+        if (!navigator.geolocation) {
+          resolve(null);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
+        );
+      });
+    }
+
+    async function reverseGeocode(lat, lng) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`,
+          { signal: controller.signal, headers: { 'Accept-Language': 'en' } }
+        );
+        clearTimeout(timeoutId);
+        if (!res.ok) return null;
+        const data = await res.json();
+        const a = data.address || {};
+        const locality = a.suburb || a.neighbourhood || a.city_district || a.city || a.town || a.village || 'Pune';
+        const state = a.state || 'Maharashtra';
+        return {
+          title: `${locality}, ${state}, India 🇮🇳`,
+          fullAddress: data.display_name || $('store-location').value.trim()
+        };
+      } catch (e) {
+        clearTimeout(timeoutId);
+        return null;
+      }
+    }
+
+    function latLngToTileXY(lat, lng, zoom) {
+      const n = Math.pow(2, zoom);
+      const x = Math.floor(((lng + 180) / 360) * n);
+      const latRad = (lat * Math.PI) / 180;
+      const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+      return { x, y };
+    }
+
+    function loadSatelliteTile(lat, lng, zoom = 16) {
+      return new Promise((resolve) => {
+        const { x, y } = latLngToTileXY(lat, lng, zoom);
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        const timer = setTimeout(() => resolve(null), 4000);
+        img.onload = () => { clearTimeout(timer); resolve(img); };
+        img.onerror = () => { clearTimeout(timer); resolve(null); };
+        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
+      });
+    }
+
+    async function handlePhotoSelected(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = '';
+
+      $('photo-processing').classList.remove('hidden');
+      $('geo-status-line').textContent = 'Reading live GPS, address & satellite tile...';
+
+      try {
+        const [img, coords] = await Promise.all([
+          loadImageFromFile(file),
+          getGPSPosition()
+        ]);
+
+        let geoInfo = null;
+        let satTile = null;
+        if (coords) {
+          [geoInfo, satTile] = await Promise.all([
+            reverseGeocode(coords.lat, coords.lng),
+            loadSatelliteTile(coords.lat, coords.lng, 16)
+          ]);
+        }
+
+        const stampedDataUrl = stampGeoWatermark(img, coords, geoInfo, satTile);
+        currentPhotoDataUrl = stampedDataUrl;
+
+        $('photo-preview').src = stampedDataUrl;
+        $('photo-preview').classList.remove('hidden');
+        $('photo-placeholder').classList.add('hidden');
+        $('download-stamped-btn').classList.remove('hidden');
+
+        if (coords) {
+          $('geo-status-line').textContent = `Stamped Live GPS: ${coords.lat.toFixed(6)}°, ${coords.lng.toFixed(6)}°`;
+          showToast('Photo stamped with GPS Map Camera!', 'success');
+        } else {
+          $('geo-status-line').textContent = 'GPS unavailable — stamped with store address & IST time.';
+          showToast('GPS unavailable. Used store fallback address.', 'warn');
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('Could not process photo.', 'error');
+      } finally {
+        $('photo-processing').classList.add('hidden');
+      }
+    }
+
+    function downloadCurrentStampedPhoto() {
+      if (!currentPhotoDataUrl) return;
+      const sku = ($('item-sku').value.trim() || 'damage_photo').replace(/[^a-zA-Z0-9_-]/g, '');
+      const a = document.createElement('a');
+      a.href = currentPhotoDataUrl;
+      a.download = `${sku}_GPS_${getFormattedDateForFilename()}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function loadImageFromFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = reader.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function wrapText(ctx, text, maxWidth, maxLines = 2) {
+      const words = String(text || '').split(/\s+/);
+      const lines = [];
+      let current = '';
+      for (let i = 0; i < words.length; i++) {
+        const test = current ? current + ' ' + words[i] : words[i];
+        if (ctx.measureText(test).width > maxWidth && current) {
+          lines.push(current);
+          current = words[i];
+          if (lines.length === maxLines - 1) {
+            const rest = [current, ...words.slice(i + 1)].join(' ');
+            let clipped = rest;
+            while (ctx.measureText(clipped).width > maxWidth && clipped.length > 3) {
+              clipped = clipped.slice(0, -1);
+            }
+            lines.push(clipped !== rest ? clipped.trim() + '…' : clipped);
+            return lines;
+          }
+        } else {
+          current = test;
+        }
+      }
+      if (current) lines.push(current);
+      return lines;
+    }
+
+    function formatISTTimestamp(date = new Date()) {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Kolkata',
+        weekday: 'long',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      }).formatToParts(date);
+      const get = (type) => (parts.find(p => p.type === type) || {}).value || '';
+      return `${get('weekday')}, ${get('day')}/${get('month')}/${get('year')} ${get('hour')}:${get('minute')} ${get('dayPeriod').toUpperCase()} GMT +05:30`;
+    }
+
+    function drawFallbackSatelliteMap(ctx, x, y, size) {
+      // Stylized satellite background
+      const grad = ctx.createLinearGradient(x, y, x + size, y + size);
+      grad.addColorStop(0, '#3a4a35');
+      grad.addColorStop(0.5, '#4b4c3d');
+      grad.addColorStop(1, '#2f3d32');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, size, size);
+
+      // Subtle building blocks
+      ctx.fillStyle = 'rgba(205, 195, 175, 0.35)';
+      for (let i = 0; i < 6; i++) {
+        for (let j = 0; j < 6; j++) {
+          if ((i + j) % 2 === 0) {
+            ctx.fillRect(
+              x + size * (0.08 + i * 0.145),
+              y + size * (0.08 + j * 0.145),
+              size * 0.1,
+              size * 0.08
+            );
+          }
+        }
+      }
+      // Roads
+      ctx.strokeStyle = 'rgba(235, 235, 225, 0.55)';
+      ctx.lineWidth = Math.max(2, size * 0.035);
+      ctx.beginPath();
+      ctx.moveTo(x, y + size * 0.55);
+      ctx.lineTo(x + size, y + size * 0.38);
+      ctx.moveTo(x + size * 0.42, y);
+      ctx.lineTo(x + size * 0.52, y + size);
+      ctx.stroke();
+    }
+
+    function stampGeoWatermark(img, coords, geoInfo, satTile) {
+      const MAX_DIM = 1280;
+      let width = img.naturalWidth;
+      let height = img.naturalHeight;
+      if (width > MAX_DIM || height > MAX_DIM) {
+        const ratio = Math.min(MAX_DIM / width, MAX_DIM / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      // Draw original photo
+      ctx.drawImage(img, 0, 0, width, height);
+
+      // Dimensions scaled to photo width
+      const pad = Math.round(width * 0.03);
+      const cardGap = Math.round(width * 0.02);
+      const cardH = Math.max(120, Math.round(width * 0.21));
+      const mapSize = cardH;
+      const radius = Math.round(width * 0.015);
+      const baseY = height - cardH - pad;
+
+      // 1) Left side: Satellite Map Thumbnail Card
+      ctx.save();
+      roundRect(ctx, pad, baseY, mapSize, mapSize, radius);
+      ctx.clip();
+      if (satTile) {
+        ctx.drawImage(satTile, pad, baseY, mapSize, mapSize);
+      } else {
+        drawFallbackSatelliteMap(ctx, pad, baseY, mapSize);
+      }
+      // Subtle dark bottom gradient for "Google" label legibility
+      const mapShade = ctx.createLinearGradient(0, baseY + mapSize * 0.65, 0, baseY + mapSize);
+      mapShade.addColorStop(0, 'rgba(0,0,0,0)');
+      mapShade.addColorStop(1, 'rgba(0,0,0,0.55)');
+      ctx.fillStyle = mapShade;
+      ctx.fillRect(pad, baseY + mapSize * 0.65, mapSize, mapSize * 0.35);
+
+      // Red Location Pin Marker in center
+      const pinX = pad + mapSize / 2;
+      const pinY = baseY + mapSize * 0.45;
+      const pinR = mapSize * 0.095;
+      ctx.fillStyle = '#EA4335';
+      ctx.beginPath();
+      ctx.arc(pinX, pinY - pinR * 0.2, pinR, Math.PI, 0, false);
+      ctx.lineTo(pinX, pinY + pinR * 1.45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#7A1B12';
+      ctx.beginPath();
+      ctx.arc(pinX, pinY - pinR * 0.2, pinR * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // "Google" style white text label at bottom-left
+      const gFontSize = Math.max(12, Math.round(mapSize * 0.165));
+      ctx.font = `700 ${gFontSize}px Inter, Arial, sans-serif`;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textBaseline = 'bottom';
+      ctx.shadowColor = 'rgba(0,0,0,0.75)';
+      ctx.shadowBlur = 4;
+      ctx.fillText('Google', pad + Math.round(mapSize * 0.06), baseY + mapSize - Math.round(mapSize * 0.05));
+      ctx.shadowBlur = 0;
+      ctx.restore();
+
+      // 2) Right side: Dark translucent rounded info card
+      const infoX = pad + mapSize + cardGap;
+      const infoW = width - infoX - pad;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      roundRect(ctx, infoX, baseY, infoW, cardH, radius);
+      ctx.fill();
+
+      // 3) Top-right floating badge: "📍 GPS Map Camera"
+      const badgeFontSize = Math.max(10, Math.round(width * 0.017));
+      ctx.font = `600 ${badgeFontSize}px Inter, Arial, sans-serif`;
+      const badgeText = '📍 GPS Map Camera';
+      const badgePadX = Math.round(badgeFontSize * 0.75);
+      const badgeH = Math.round(badgeFontSize * 1.8);
+      const badgeW = ctx.measureText(badgeText).width + badgePadX * 2;
+      const badgeX = infoX + infoW - badgeW;
+      const badgeY = baseY - badgeH - Math.round(height * 0.006);
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      roundRect(ctx, badgeX, badgeY, badgeW, badgeH, Math.round(badgeH * 0.3));
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeText, badgeX + badgePadX, badgeY + badgeH / 2);
+
+      // Text content inside right info card
+      const textX = infoX + Math.round(infoW * 0.032);
+      const maxTextW = infoW - Math.round(infoW * 0.064);
+      ctx.textBaseline = 'top';
+
+      const storeFallbackAddr = $('store-location').value.trim() || 'Pimple Saudagar, Pimpri-Chinchwad, Maharashtra 411027, India';
+      const titleLine = (geoInfo && geoInfo.title) ? geoInfo.title : 'Pimple Saudagar, Maharashtra, India 🇮🇳';
+      const addressText = (geoInfo && geoInfo.fullAddress) ? geoInfo.fullAddress : storeFallbackAddr;
+      const coordLine = coords
+        ? `Lat ${coords.lat.toFixed(6)}° Long ${coords.lng.toFixed(6)}°`
+        : 'Lat 18.593236° Long 73.798633° (Store Fallback)';
+      const timeLine = formatISTTimestamp(new Date());
+      const noteLine = 'Note : Captured by GPS Map Camera';
+
+      const titleSize = Math.max(14, Math.round(cardH * 0.165));
+      const bodySize = Math.max(10, Math.round(cardH * 0.105));
+      let curY = baseY + Math.round(cardH * 0.09);
+
+      // Line 1: Bold Locality, State, India 🇮🇳
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 ${titleSize}px Inter, Arial, sans-serif`;
+      ctx.fillText(titleLine, textX, curY, maxTextW);
+      curY += Math.round(titleSize * 1.28);
+
+      // Line 2: Wrapped full address (max 2 lines)
+      ctx.font = `400 ${bodySize}px Inter, Arial, sans-serif`;
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      const addrLines = wrapText(ctx, addressText, maxTextW, 2);
+      addrLines.forEach((line) => {
+        ctx.fillText(line, textX, curY, maxTextW);
+        curY += Math.round(bodySize * 1.28);
+      });
+
+      // Line 3: Lat/Long
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `500 ${bodySize}px Inter, Arial, sans-serif`;
+      ctx.fillText(coordLine, textX, curY, maxTextW);
+      curY += Math.round(bodySize * 1.28);
+
+      // Line 4: Timestamp
+      ctx.fillText(timeLine, textX, curY, maxTextW);
+      curY += Math.round(bodySize * 1.28);
+
+      // Line 5: Note
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.fillText(noteLine, textX, curY, maxTextW);
+
+      return canvas.toDataURL('image/jpeg', 0.86);
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    /*************************************************************************
+     * 6. SKU LOOKUP & DAMAGE ITEM CRUD
+     *************************************************************************/
+    function handleSkuLookup() {
+      const sku = $('item-sku').value.trim();
+      const badge = $('sku-match-badge');
+      const descPreview = $('item-desc-preview');
+
+      if (!sku) {
+        badge.classList.add('hidden');
+        descPreview.textContent = '';
+        return;
+      }
+
+      const found = catalogMap[sku];
+      if (found) {
+        badge.textContent = '✓ Found in Sheet';
+        badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+        descPreview.textContent = `${found.desc || 'No description'}${found.dept ? ' • ' + found.dept : ''}`;
+        if (!editingId) {
+          $('item-cost').value = found.cost ? Number(found.cost).toFixed(2) : '';
+        }
+      } else {
+        badge.textContent = catalogMeta ? 'Not in Sheet (Manual Cost)' : 'No Sheet Loaded';
+        badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
+        descPreview.textContent = 'Enter unit cost manually.';
+      }
+      updateEntryTotalPreview();
+    }
+
+    function stepQty(delta) {
+      const el = $('item-qty');
+      const next = Math.max(1, (parseInt(el.value, 10) || 1) + delta);
+      el.value = next;
+      updateEntryTotalPreview();
+    }
+
+    function updateEntryTotalPreview() {
+      const qty = Math.max(0, parseFloat($('item-qty').value) || 0);
+      const cost = Math.max(0, parseFloat($('item-cost').value) || 0);
+      $('item-total-preview').textContent = formatINR(qty * cost);
+    }
+
+    async function saveDamageItem() {
+      const sku = $('item-sku').value.trim();
+      if (!sku) {
+        showToast('Please enter or scan a SKU / Barcode.', 'error');
+        $('item-sku').focus();
+        return;
+      }
+
+      const qty = Math.max(1, parseInt($('item-qty').value, 10) || 1);
+      const cost = parseFloat($('item-cost').value);
+      if (isNaN(cost) || cost < 0) {
+        showToast('Please enter a valid Unit Cost.', 'error');
+        $('item-cost').focus();
+        return;
+      }
+
+      const catalogEntry = catalogMap[sku] || {};
+      const item = {
+        id: editingId || ('dm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+        sku,
+        desc: catalogEntry.desc || '',
+        dept: catalogEntry.dept || '',
+        category: $('item-category').value,
+        reason: ($('item-reason').value.trim() || 'DAMAGE').toUpperCase(),
+        reference: $('item-category').value === 'DDR' ? $('item-reference').value.trim() : '',
+        qty,
+        cost: Number(cost.toFixed(2)),
+        total: Number((qty * cost).toFixed(2)),
+        photo: currentPhotoDataUrl || '',
+        createdAt: editingId ? (damageItems.find(i => i.id === editingId)?.createdAt || Date.now()) : Date.now(),
+      };
+
+      await dbPut('items', item).catch(() => {});
+
+      if (editingId) {
+        const idx = damageItems.findIndex(i => i.id === editingId);
+        if (idx !== -1) damageItems[idx] = item;
+        showToast(`Updated SKU ${sku}`, 'success');
+      } else {
+        damageItems.push(item);
+        showToast(`Added SKU ${sku} (${item.category} × ${qty})`, 'success');
+      }
+
+      resetEntryForm();
+      renderItemsList();
+      updateKPIs();
+    }
+
+    function editItem(id) {
+      const item = damageItems.find(i => i.id === id);
+      if (!item) return;
+      editingId = id;
+      $('form-title').innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Edit Item (${item.sku})`;
+      $('add-item-btn-text').textContent = 'Update Damage Item';
+      $('cancel-edit-btn').classList.remove('hidden');
+
+      $('item-sku').value = item.sku;
+      $('item-category').value = item.category;
+      $('item-reason').value = item.reason || 'DAMAGE';
+      $('item-reference').value = item.reference || '';
+      $('ddr-ref-wrapper').classList.toggle('hidden', item.category !== 'DDR');
+      $('item-qty').value = item.qty;
+      $('item-cost').value = item.cost;
+
+      currentPhotoDataUrl = item.photo || '';
+      if (currentPhotoDataUrl) {
+        $('photo-preview').src = currentPhotoDataUrl;
+        $('photo-preview').classList.remove('hidden');
+        $('photo-placeholder').classList.add('hidden');
+      } else {
+        $('photo-preview').classList.add('hidden');
+        $('photo-placeholder').classList.remove('hidden');
+      }
+
+      handleSkuLookup();
+      updateEntryTotalPreview();
+      $('entry-form-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function deleteItem(id) {
+      const item = damageItems.find(i => i.id === id);
+      if (!item) return;
+      showConfirm('Remove Item?', `Delete SKU ${item.sku} (${item.category} × ${item.qty}) from this week's report?`, async () => {
+        damageItems = damageItems.filter(i => i.id !== id);
+        await dbDelete('items', id).catch(() => {});
+        if (editingId === id) resetEntryForm();
+        renderItemsList();
+        updateKPIs();
+        showToast('Item removed.', 'info');
+      });
+    }
+
+    function resetEntryForm() {
+      editingId = null;
+      $('form-title').innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Add Damage Item`;
+      $('add-item-btn-text').textContent = 'Add Item to Weekly Report';
+      $('cancel-edit-btn').classList.add('hidden');
+      $('item-sku').value = '';
+      $('item-category').value = 'DMO';
+      $('item-reason').value = 'DAMAGE';
+      $('item-reference').value = '';
+      $('ddr-ref-wrapper').classList.add('hidden');
+      $('item-qty').value = 1;
+      $('item-cost').value = '';
+      $('sku-match-badge').classList.add('hidden');
+      $('item-desc-preview').textContent = '';
+      currentPhotoDataUrl = '';
+      $('photo-preview').src = '';
+      $('photo-preview').classList.add('hidden');
+      $('photo-placeholder').classList.remove('hidden');
+      $('download-stamped-btn').classList.add('hidden');
+      $('geo-status-line').textContent = 'GPS Map Camera overlay will be stamped automatically when you add a photo.';
+      updateEntryTotalPreview();
+    }
+
+    function confirmClearAllDraft() {
+      if (damageItems.length === 0) {
+        showToast('List is already empty.', 'info');
+        return;
+      }
+      showConfirm('Reset Weekly Draft?', 'This will delete all damage items added for the current week. Your Cost Sheet catalog will stay saved.', async () => {
+        damageItems = [];
+        await dbClear('items').catch(() => {});
+        resetEntryForm();
+        renderItemsList();
+        updateKPIs();
+        showToast('Weekly draft cleared.', 'info');
+      });
+    }
+
+    /*************************************************************************
+     * 7. KPI CALCULATIONS & LIST RENDERING
+     *************************************************************************/
+    function updateKPIs() {
+      const sale = parseFloat($('last-week-sale').value) || 0;
+      let ddrVal = 0, dmoVal = 0, totalVal = 0, totalQty = 0;
+
+      for (const it of damageItems) {
+        const lineTotal = it.qty * it.cost;
+        totalVal += lineTotal;
+        totalQty += it.qty;
+        if (it.category === 'DDR') ddrVal += lineTotal;
+        if (it.category === 'DMO') dmoVal += lineTotal;
+      }
+
+      const ddrPct = sale > 0 ? (ddrVal / sale) * 100 : 0;
+      const dmoPct = sale > 0 ? (dmoVal / sale) * 100 : 0;
+      const totalPct = sale > 0 ? (totalVal / sale) * 100 : 0;
+
+      $('kpi-ddr-val').textContent = formatINR(ddrVal);
+      $('kpi-ddr-pct').textContent = `${ddrPct.toFixed(2)}%`;
+      $('kpi-dmo-val').textContent = formatINR(dmoVal);
+      $('kpi-dmo-pct').textContent = `${dmoPct.toFixed(2)}%`;
+      $('kpi-total-val').textContent = formatINR(totalVal);
+      $('kpi-total-pct').textContent = `${totalPct.toFixed(2)}%`;
+      $('kpi-total-qty').textContent = totalQty;
+      $('kpi-total-items').textContent = damageItems.length;
+    }
+
+    function renderItemsList() {
+      const container = $('items-list-container');
+      const query = $('search-input').value.trim().toLowerCase();
+      const filterCat = $('filter-category').value;
+
+      // Count duplicates
+      const skuCounts = {};
+      for (const it of damageItems) {
+        skuCounts[it.sku] = (skuCounts[it.sku] || 0) + 1;
+      }
+
+      const filtered = damageItems.filter(it => {
+        if (filterCat !== 'ALL' && it.category !== filterCat) return false;
+        if (query && !it.sku.toLowerCase().includes(query) && !(it.desc || '').toLowerCase().includes(query)) return false;
+        return true;
+      });
+
+      $('list-count').textContent = damageItems.length;
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="p-8 text-center text-slate-400">
+            <p class="text-sm font-semibold">${damageItems.length === 0 ? 'No damage items added yet.' : 'No matching items found.'}</p>
+            <p class="text-xs mt-1">Take a photo, scan a SKU, and click “Add Item to Weekly Report”.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = filtered.map((it) => {
+        const isDup = skuCounts[it.sku] > 1;
+        const catClass = it.category === 'DDR'
+          ? 'bg-amber-100 text-amber-800 border-amber-200'
+          : it.category === 'DMO'
+          ? 'bg-red-100 text-red-800 border-red-200'
+          : 'bg-blue-100 text-blue-800 border-blue-200';
+        const lineTotal = it.qty * it.cost;
+
+        return `
+          <div class="p-3 sm:p-4 flex items-center gap-3 hover:bg-slate-50 transition">
+            <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+              ${it.photo
+                ? `<img src="${it.photo}" alt="${it.sku}" onclick="openImageModal(this.src)" class="w-full h-full object-cover cursor-pointer" />`
+                : `<span class="text-[10px] font-semibold text-slate-400 text-center px-1">No Photo</span>`
+              }
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-mono font-bold text-sm text-slate-900">${it.sku}</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${catClass}">${it.category}</span>
+                ${isDup ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-200">Duplicate SKU</span>` : ''}
+              </div>
+              <p class="text-xs text-slate-600 truncate mt-0.5">${it.desc || 'Manual entry'}</p>
+              <div class="text-xs text-slate-500 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                <span>Qty: <strong class="text-slate-800">${it.qty}</strong></span>
+                <span>Cost: <strong class="text-slate-800">${formatINR(it.cost)}</strong></span>
+                <span>Total: <strong class="text-diy-red">${formatINR(lineTotal)}</strong></span>
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-1.5 shrink-0">
+              <button onclick="editItem('${it.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Edit</button>
+              <button onclick="deleteItem('${it.id}')" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-diy-red text-xs font-semibold transition">Del</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /*************************************************************************
+     * 8. EXPORT EXCEL (Exact WM113 ZPSR DM File Format with Live Formulas)
+     *************************************************************************/
+    function exportExcel() {
+      if (damageItems.length === 0) {
+        showToast('Add at least one damage item before downloading Excel.', 'warn');
+        return;
+      }
+
+      const storeCode = ($('store-code').value.trim() || 'WM113').toUpperCase();
+      const storeName = ($('store-name').value.trim() || 'ZPSR').toUpperCase();
+      const reportDate = $('report-date').value || getTodayISO();
+      const lastWeekSale = parseFloat($('last-week-sale').value) || 0;
+      const filename = `${storeCode} ${storeName} DM File ${getFormattedDateForFilename()}.xlsx`;
+
+      const startRow = 10; // Excel 1-indexed row for first item
+      const endRow = startRow + damageItems.length - 1;
+
+      const aoa = [
+        [`${storeCode} PIMPLE SAUDAGAR DM FILE`],
+        ['STORE CODE', storeCode, '', 'LAST WEEK SALE', lastWeekSale],
+        ['STORE NAME', storeName, '', 'DDR VALUE', { f: `SUMIF(D${startRow}:D${endRow},"DDR",O${startRow}:O${endRow})` }],
+        ['DATE', reportDate, '', 'DDR %', { f: `IF(E2>0,E3/E2,0)` }],
+        ['', '', '', 'DMO VALUE', { f: `SUMIF(D${startRow}:D${endRow},"DMO",O${startRow}:O${endRow})` }],
+        ['', '', '', 'DMO %', { f: `IF(E2>0,E5/E2,0)` }],
+        ['', '', '', 'TOTAL DM', { f: `SUM(O${startRow}:O${endRow})` }],
+        [],
+        [
+          'SR NO', 'BARCODE', 'DAMAGE qty', 'Category', 'REASON DAMAGE',
+          'Reference', 'NEW RECEIPT DATE', 'SERIAL NUMBER', 'OLD RECEIPT DATE',
+          'OLD RECEIPT NUMBER', 'CUSTOMER NAME', 'CUSTOMER PHONE NUMBER',
+          '', 'COST', 'TOTAL VALUE', 'SYS QTY'
+        ]
+      ];
+
+      damageItems.forEach((it, idx) => {
+        const r = startRow + idx;
+        aoa.push([
+          idx + 1,
+          it.sku,
+          it.qty,
+          it.category,
+          it.reason || 'DAMAGE',
+          it.reference || '',
+          '', '', '', '', '', '',
+          '',
+          it.cost,
+          { f: `C${r}*N${r}` },
+          ''
+        ]);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+      // Percentage number format for DDR% and DMO%
+      if (ws['E4']) ws['E4'].z = '0.00%';
+      if (ws['E6']) ws['E6'].z = '0.00%';
+
+      ws['!cols'] = [
+        { wch: 7 }, { wch: 15 }, { wch: 11 }, { wch: 10 }, { wch: 15 },
+        { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 },
+        { wch: 16 }, { wch: 16 }, { wch: 3 }, { wch: 10 }, { wch: 13 }, { wch: 9 }
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'DMODDR');
+
+      // Sheet 2: Lookup rows used in this report
+      const lookupRows = [['SKU', 'DESCRIPTION', 'Category', 'COST']];
+      const seen = new Set();
+      damageItems.forEach(it => {
+        if (!seen.has(it.sku)) {
+          seen.add(it.sku);
+          lookupRows.push([it.sku, it.desc || '', it.dept || '', it.cost]);
+        }
+      });
+      const ws2 = XLSX.utils.aoa_to_sheet(lookupRows);
+      ws2['!cols'] = [{ wch: 15 }, { wch: 40 }, { wch: 22 }, { wch: 10 }];
+      XLSX.utils.book_append_sheet(wb, ws2, 'CostSheet');
+
+      XLSX.writeFile(wb, filename);
+      showToast(`Downloaded ${filename}`, 'success');
+    }
+
+    /*************************************************************************
+     * 9. EXPORT PPT (Cover Slide + 3x4 Grid Slides, 12 Items per Slide)
+     *************************************************************************/
+    async function exportPPT() {
+      if (damageItems.length === 0) {
+        showToast('Add at least one damage item before downloading PPT.', 'warn');
+        return;
+      }
+
+      try {
+        showToast('Generating PowerPoint deck...', 'info');
+        const storeCode = ($('store-code').value.trim() || 'WM113').toUpperCase();
+        const storeName = ($('store-name').value.trim() || 'ZPSR').toUpperCase();
+        const dt = getFormattedDateForFilename();
+        const filename = `${storeCode} ${storeName} DM PPT ${dt}.pptx`;
+
+        const pptx = new PptxGenJS();
+        pptx.layout = 'LAYOUT_WIDE'; // 13.333 x 7.5 in
+        pptx.author = `${storeCode} ${storeName}`;
+        pptx.title = `${storeCode} ${storeName} Damage PPT ${dt}`;
+
+        // Totals for cover slide
+        const totalQty = damageItems.reduce((s, it) => s + it.qty, 0);
+        const totalVal = damageItems.reduce((s, it) => s + it.qty * it.cost, 0);
+
+        // Slide 1: Cover Slide
+        const cover = pptx.addSlide();
+        cover.background = { color: '0F172A' };
+        cover.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.28, fill: { color: 'FFD100' } });
+        cover.addShape(pptx.ShapeType.rect, { x: 0, y: 7.22, w: 13.333, h: 0.28, fill: { color: 'C8102E' } });
+
+        cover.addShape(pptx.ShapeType.roundRect, { x: 0.9, y: 1.5, w: 2.0, h: 0.75, fill: { color: 'C8102E' }, rectRadius: 0.12 });
+        cover.addText('MR. DIY', { x: 0.9, y: 1.5, w: 2.0, h: 0.75, align: 'center', valign: 'middle', color: 'FFD100', bold: true, fontSize: 22 });
+
+        cover.addText(`STORE NAME – ${storeName}`, { x: 0.9, y: 2.65, w: 11.5, h: 0.7, color: 'FFFFFF', bold: true, fontSize: 36 });
+        cover.addText(`STORE CODE – ${storeCode}`, { x: 0.9, y: 3.35, w: 11.5, h: 0.7, color: 'FFD100', bold: true, fontSize: 32 });
+        cover.addText('DAMAGE PPT', { x: 0.9, y: 4.15, w: 11.5, h: 0.6, color: 'E2E8F0', bold: true, fontSize: 24 });
+
+        cover.addText(
+          `Report Date: ${dt}   |   Line Items: ${damageItems.length}   |   Total Qty: ${totalQty} pcs   |   Total Value: ₹${totalVal.toFixed(2)}`,
+          { x: 0.9, y: 5.25, w: 11.5, h: 0.5, color: 'CBD5E1', fontSize: 15 }
+        );
+
+        // Subsequent Slides: 4 columns x 3 rows = 12 items per slide
+        const COLS = 4;
+        const ROWS = 3;
+        const PER_SLIDE = COLS * ROWS;
+        const marginX = 0.35;
+        const startY = 0.68;
+        const gapX = 0.22;
+        const gapY = 0.18;
+        const tileW = (13.333 - marginX * 2 - gapX * (COLS - 1)) / COLS;
+        const tileH = (7.5 - startY - 0.3 - gapY * (ROWS - 1)) / ROWS;
+
+        for (let i = 0; i < damageItems.length; i += PER_SLIDE) {
+          const chunk = damageItems.slice(i, i + PER_SLIDE);
+          const slide = pptx.addSlide();
+          slide.background = { color: 'FFFFFF' };
+
+          // Slide Header Bar
+          slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.52, fill: { color: 'C8102E' } });
+          slide.addText(`${storeCode} ${storeName}  –  DAMAGE PHOTOS (${dt})`, {
+            x: 0.35, y: 0.05, w: 9.5, h: 0.42, color: 'FFFFFF', bold: true, fontSize: 14, valign: 'middle'
+          });
+          const pageNum = Math.floor(i / PER_SLIDE) + 2;
+          slide.addText(`Slide ${pageNum}`, {
+            x: 10.5, y: 0.05, w: 2.48, h: 0.42, color: 'FFD100', bold: true, fontSize: 12, align: 'right', valign: 'middle'
+          });
+
+          chunk.forEach((it, idx) => {
+            const col = idx % COLS;
+            const row = Math.floor(idx / COLS);
+            const x = marginX + col * (tileW + gapX);
+            const y = startY + row * (tileH + gapY);
+
+            // Tile Border Box
+            slide.addShape(pptx.ShapeType.rect, {
+              x, y, w: tileW, h: tileH, fill: { color: 'F8FAFC' }, line: { color: 'CBD5E1', width: 1 }
+            });
+
+            // Photo area
+            const imgH = tileH - 0.52;
+            if (it.photo) {
+              slide.addImage({
+                data: it.photo, x: x + 0.05, y: y + 0.05, w: tileW - 0.1, h: imgH - 0.08,
+                sizing: { type: 'contain', w: tileW - 0.1, h: imgH - 0.08 }
+              });
+            } else {
+              slide.addText('No Photo', {
+                x: x + 0.05, y: y + 0.05, w: tileW - 0.1, h: imgH - 0.08,
+                align: 'center', valign: 'middle', color: '94A3B8', fontSize: 11
+              });
+            }
+
+            // Label Footer
+            slide.addShape(pptx.ShapeType.rect, {
+              x, y: y + imgH, w: tileW, h: 0.52, fill: { color: '0F172A' }
+            });
+            slide.addText(`${it.sku}   |   ${it.category}`, {
+              x: x + 0.08, y: y + imgH + 0.02, w: tileW - 0.16, h: 0.24,
+              color: 'FFD100', bold: true, fontSize: 11, align: 'center'
+            });
+            slide.addText(`DAMAGE- ${it.qty}`, {
+              x: x + 0.08, y: y + imgH + 0.24, w: tileW - 0.16, h: 0.24,
+              color: 'FFFFFF', bold: true, fontSize: 10.5, align: 'center'
+            });
+          });
+        }
+
+        await pptx.writeFile({ fileName: filename });
+        showToast(`Downloaded ${filename}`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to generate PPT.', 'error');
+      }
+    }
+
+    // Boot
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
